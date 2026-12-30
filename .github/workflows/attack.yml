@@ -1,0 +1,71 @@
+name: bifi-yushi-socket
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "run id"
+        required: false
+        default: "bifi-20261230-manual"
+      duration_sec:
+        description: "duration seconds"
+        required: false
+        default: "3600"
+      slow_sockets:
+        description: "slowloris sockets per shard"
+        required: false
+        default: "300"
+      h2_sessions:
+        description: "HTTP/2 sessions per shard"
+        required: false
+        default: "40"
+      egress_mode:
+        description: "proxies | vpn | mixed | direct"
+        required: false
+        default: "direct"
+permissions:
+  contents: read
+concurrency:
+  group: bifi-yushi-socket
+  cancel-in-progress: false
+jobs:
+  socket:
+    name: yushi-shard-${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1]
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      DURATION_MS: ${{ fromJSON(inputs.duration_sec) * 1000 }}
+      SLOW_SOCKETS: ${{ inputs.slow_sockets }}
+      H2_SESSIONS: ${{ inputs.h2_sessions }}
+      EGRESS_MODE: ${{ inputs.egress_mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Optional FastVPN rotate
+        if: inputs.egress_mode == 'vpn'
+        continue-on-error: true
+        env:
+          FASTVPN_USER: ${{ secrets.FASTVPN_USER }}
+          FASTVPN_PASS: ${{ secrets.FASTVPN_PASS }}
+        run: |
+          case "${{ matrix.shard }}" in
+            0) P=DE;; *) P=GB;;
+          esac
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openvpn curl jq ca-certificates >/dev/null
+          VPN_PROFILE="profiles/$P.ovpn" VPN_EXPECT_COUNTRY="$P" bash scripts/vpn.sh || true
+      - name: Socket and HTTP/2 pressure
+        run: node scripts/socket.mjs --shard ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yushi-shard-${{ matrix.shard }}
+          path: result.json
+          retention-days: 1
