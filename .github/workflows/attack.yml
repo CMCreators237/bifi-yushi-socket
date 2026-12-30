@@ -39,7 +39,7 @@ jobs:
         shard: [0, 1]
     env:
       RUN_ID: ${{ inputs.run_id }}
-      DURATION_MS: ${{ fromJSON(inputs.duration_sec) * 1000 }}
+      DURATION_MS: ${{ format('{0}000', inputs.duration_sec) }}
       SLOW_SOCKETS: ${{ inputs.slow_sockets }}
       H2_SESSIONS: ${{ inputs.h2_sessions }}
       EGRESS_MODE: ${{ inputs.egress_mode }}
